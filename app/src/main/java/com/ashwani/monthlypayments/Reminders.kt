@@ -85,9 +85,12 @@ object Reminders {
             val dueMonth = item.optInt("dueMonth", 0)
             val created = item.optString("created", "")
             val id = item.optString("id")
+            val dueMonths = item.optJSONArray("dueMonths")
             for (offset in 0L..1L) {   // this month, plus next month for early reminders
                 val ym = YearMonth.from(today).plusMonths(offset)
-                if (yearly && dueMonth != ym.monthValue) continue
+                val inMonth = if (dueMonths != null) (0 until dueMonths.length()).any { dueMonths.optInt(it) == ym.monthValue }
+                              else !(yearly && dueMonth != ym.monthValue)   // data saved by version 1.1
+                if (!inMonth) continue
                 val key = String.format(Locale.US, "%04d-%02d", ym.year, ym.monthValue)
                 if (created.isNotEmpty() && created > key) continue
                 if (months.optJSONObject(key)?.has(id) == true) continue

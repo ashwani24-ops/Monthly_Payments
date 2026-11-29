@@ -2,7 +2,7 @@
 
 Checklist of monthly payments that resets to unpaid on the 1st of every month.
 Tap an item to mark it paid today; use ⋮ to pick another date. Past months keep their paid dates (← arrow).
-Yearly items (insurance, school fees) appear only in their due month and are listed under "Other yearly payments".
+Items can repeat every month, every 2 (alternate), 3 (quarterly), 4, 6 (half-yearly) or 12 months, or on any months you pick. They appear only in their due months; the rest are listed under "Not due this month".
 Reminders: a daily notification at your chosen time (Settings ⚙) for unpaid items, starting N days before the due date.
 No internet permission — all data stays on the phone.
 

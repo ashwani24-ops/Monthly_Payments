@@ -117,6 +117,9 @@ textarea{width:100%;min-height:110px;border-radius:10px;border:1px solid var(--l
 .switch::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:left .15s}
 .switch[aria-checked="true"]{background:var(--paid)}
 .switch[aria-checked="true"]::after{left:25px}
+.chips{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+.chips button{height:40px;border-radius:8px;border:1px solid var(--line);background:var(--bg);font-weight:600;font-size:14px;color:var(--muted)}
+.chips button[aria-pressed="true"]{background:var(--year);border-color:var(--year);color:#fff}
 .divider{height:1px;background:var(--line);margin:16px 0}
 .status{font-size:14px;border-radius:10px;padding:10px 12px;margin-bottom:12px}
 .status.ok{background:var(--paid-soft);color:var(--paid)}
@@ -156,6 +159,11 @@ textarea{width:100%;min-height:110px;border-radius:10px;border:1px solid var(--l
   const LS_KEY = "monthly-payments-v1";
   const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
   const REMIND_OPTS = [[-1,"No reminder"],[0,"On the due day"],[1,"1 day before"],[2,"2 days before"],[3,"3 days before"],[5,"5 days before"],[7,"1 week before"]];
+  const ALL_MONTHS = [1,2,3,4,5,6,7,8,9,10,11,12];
+  const FREQS = [[1,"Every month"],[2,"Every 2 months (alternate)"],[3,"Every 3 months (quarterly)"],[4,"Every 4 months"],[6,"Every 6 months (half-yearly)"],[12,"Every year"],["custom","Choose specific months"]];
+  const FREQ_TAG = {2:"Every 2 months",3:"Quarterly",4:"Every 4 months",6:"Half-yearly",12:"Yearly",custom:"Selected months"};
+  const monthsFrom = (start, n) => { const a=[]; for(let i=0;i<12/n;i++) a.push(((start-1+i*n)%12)+1); return a.sort((x,y)=>x-y); };
+  const shortMonths = arr => arr.map(m=>MONTHS[m-1].slice(0,3)).join(", ");
   const BELL = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>`;
   const $ = id => document.getElementById(id);
   const A = window.Android || null;
@@ -180,7 +188,12 @@ textarea{width:100%;min-height:110px;border-radius:10px;border:1px solid var(--l
   function normalise(s){
     const out = { items: Array.isArray(s.items) ? s.items : [], months: s.months || {}, settings: Object.assign({remindersOn:true, time:"09:00"}, s.settings||{}) };
     out.items.forEach(it => {
-      if(!it.freq) it.freq = "monthly";
+      if(!Array.isArray(it.dueMonths)){
+        if(it.freq === "yearly"){ it.interval = 12; it.dueMonths = [Number(it.dueMonth)||1]; }
+        else { it.interval = 1; it.dueMonths = ALL_MONTHS.slice(); }
+      }
+      if(it.interval === undefined) it.interval = it.dueMonths.length === 12 ? 1 : "custom";
+      it.freq = it.interval === 1 ? "monthly" : "periodic";
       if(it.remind === undefined || it.remind === "") it.remind = it.dueDay ? 1 : -1;
     });
     return out;
@@ -192,7 +205,8 @@ textarea{width:100%;min-height:110px;border-radius:10px;border:1px solid var(--l
     if(A && A.syncData) try { A.syncData(json); } catch(e){}
   }
 
-  const applies = (it,k) => (!it.created || it.created <= k) && (it.freq !== "yearly" || Number(it.dueMonth) === monthOf(k));
+  const applies = (it,k) => (!it.created || it.created <= k) && it.dueMonths.includes(monthOf(k));
+  const nextDueKey = (it, fromKey) => { for(let i=0;i<12;i++){ const k=shiftKey(fromKey,i); if(it.dueMonths.includes(monthOf(k))) return k; } return fromKey; };
   const dueDayIn = (it,k) => it.dueDay ? Math.min(Number(it.dueDay), daysIn(k)) : 0;
   const itemsFor = k => state.items.filter(it => applies(it,k))
       .sort((a,b)=>(dueDayIn(a,k)||99)-(dueDayIn(b,k)||99) || a.name.localeCompare(b.name));
@@ -245,7 +259,7 @@ textarea{width:100%;min-height:110px;border-radius:10px;border:1px solid var(--l
 
     const list = $("list");
     if(!state.items.length){
-      list.innerHTML = `<li class="empty"><strong>Add your payments</strong>Monthly ones like rent, electricity and SIP reset to unpaid on the 1st. Yearly ones like insurance or school fees show up in their due month.</li>`;
+      list.innerHTML = `<li class="empty"><strong>Add your payments</strong>Monthly ones like rent and SIP reset to unpaid on the 1st. Bi-monthly, quarterly, half-yearly, yearly or custom-month items show up only in the months they’re due.</li>`;
     } else if(!items.length){
       list.innerHTML = `<li class="empty">Nothing due in this month.</li>`;
     } else {
@@ -255,7 +269,7 @@ textarea{width:100%;min-height:110px;border-radius:10px;border:1px solid var(--l
         if(dd) metaBits.push(`<span>Due on ${ordinal(dd)}</span>`);
         if(it.remind >= 0 && state.settings.remindersOn) metaBits.push(`<span>${BELL}${it.remind===0?"On due day":it.remind+"d before"}</span>`);
         if(it.note) metaBits.push(`<span>${esc(it.note)}</span>`);
-        const tags = [it.freq==="yearly" ? `<span class="tag year">Yearly</span>` : "", st.label ? `<span class="tag ${st.cls}">${st.label}</span>` : ""].join("");
+        const tags = [it.interval!==1 ? `<span class="tag year">${FREQ_TAG[it.interval]}</span>` : "", st.label ? `<span class="tag ${st.cls}">${st.label}</span>` : ""].join("");
         return `<li class="item ${st.cls}" data-id="${it.id}">
           <button class="check" data-act="toggle" aria-label="${pm[it.id] ? "Mark unpaid" : "Mark paid"}: ${esc(it.name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
           <div class="body" data-act="toggle">
@@ -269,15 +283,15 @@ textarea{width:100%;min-height:110px;border-radius:10px;border:1px solid var(--l
       }).join("");
     }
 
-    // Yearly items due in other months, in order of their next due month
+    // Non-monthly items not due in the viewed month, in order of their next due month
     const vm = monthOf(viewKey);
-    const others = state.items.filter(it => it.freq==="yearly" && Number(it.dueMonth)!==vm)
-      .map(it => ({it, gap:(Number(it.dueMonth)-vm+12)%12}))
-      .sort((a,b)=>a.gap-b.gap);
-    $("yearly").innerHTML = others.length ? `<div class="section-title">Other yearly payments</div><div class="menu-list">${others.map(({it,gap}) => `
+    const others = state.items.filter(it => it.interval!==1 && !it.dueMonths.includes(vm))
+      .map(it => { const gap = Math.min(...it.dueMonths.map(m=>(m-vm+12)%12)); return {it, gap, nm: ((vm-1+gap)%12)+1}; })
+      .sort((a,b)=>a.gap-b.gap || a.it.name.localeCompare(b.it.name));
+    $("yearly").innerHTML = others.length ? `<div class="section-title">Not due this month</div><div class="menu-list">${others.map(({it,gap,nm}) => `
       <button class="yrow" data-yid="${it.id}" data-gap="${gap}">
-        <span class="ydate"><b>${it.dueDay||"–"}</b><span>${MONTHS[it.dueMonth-1].slice(0,3)}</span></span>
-        <span class="yname">${esc(it.name)}<small>Opens ${MONTHS[it.dueMonth-1]}</small></span>
+        <span class="ydate"><b>${it.dueDay||"–"}</b><span>${MONTHS[nm-1].slice(0,3)}</span></span>
+        <span class="yname">${esc(it.name)}<small>${FREQ_TAG[it.interval]} · ${shortMonths(it.dueMonths)}</small></span>
         ${it.amount ? `<span class="amt">${fmtMoney(it.amount)}</span>` : ""}
       </button>`).join("")}</div>` : "";
   }
@@ -310,17 +324,19 @@ textarea{width:100%;min-height:110px;border-radius:10px;border:1px solid var(--l
 
   function itemForm(it){
     const isNew = !it;
-    let freq = it ? it.freq : "monthly";
+    let interval = it ? it.interval : 1;
+    let start = it && it.interval !== 1 ? it.dueMonths[0] : monthOf(viewKey);
+    let selected = it ? it.dueMonths.slice() : ALL_MONTHS.slice();
     const remindDefault = it ? it.remind : 1;
-    const dm = it && it.dueMonth ? Number(it.dueMonth) : monthOf(viewKey);
     openSheet(`<h2>${isNew ? "Add item" : "Edit item"}</h2>
       <div class="field"><label for="fName">Name</label><input id="fName" placeholder="e.g. Electricity bill" value="${it?esc(it.name):""}" maxlength="60"></div>
-      <div class="field"><span class="lbl" id="freqLbl">Repeats</span>
-        <div class="seg" role="radiogroup" aria-labelledby="freqLbl">
-          <button role="radio" data-f="monthly">Every month</button><button role="radio" data-f="yearly">Every year</button>
-        </div></div>
-      <div class="field" id="monthField"><label for="fMonth">Due month</label>
-        <select id="fMonth">${MONTHS.map((m,i)=>`<option value="${i+1}" ${i+1===dm?"selected":""}>${m}</option>`).join("")}</select></div>
+      <div class="field"><label for="fFreq">Repeats</label>
+        <select id="fFreq">${FREQS.map(([v,l])=>`<option value="${v}">${l}</option>`).join("")}</select></div>
+      <div class="field" id="startField"><label for="fStart">First due month</label>
+        <select id="fStart">${MONTHS.map((m,i)=>`<option value="${i+1}">${m}</option>`).join("")}</select></div>
+      <div class="field" id="chipsField"><span class="lbl" id="chipsLbl">Due in these months</span>
+        <div class="chips" role="group" aria-labelledby="chipsLbl">${MONTHS.map((m,i)=>`<button type="button" data-m="${i+1}" aria-label="${m}">${m.slice(0,3)}</button>`).join("")}</div>
+        <p class="hint" id="chipsHint" style="margin:8px 0 0">Tap any month to add or remove it.</p></div>
       <div class="row2">
         <div class="field"><label for="fDue">Due day</label><input id="fDue" type="number" inputmode="numeric" min="1" max="31" placeholder="1–31" value="${it&&it.dueDay?it.dueDay:""}"></div>
         <div class="field"><label for="fAmt">Amount (₹)</label><input id="fAmt" type="number" inputmode="decimal" min="0" placeholder="Optional" value="${it&&it.amount?it.amount:""}"></div>
@@ -330,9 +346,27 @@ textarea{width:100%;min-height:110px;border-radius:10px;border:1px solid var(--l
       <p class="hint" id="remindHint">Reminds you daily at ${state.settings.time} from this day until it’s marked paid.</p>
       <div class="field"><label for="fNote">Note</label><input id="fNote" placeholder="Optional, e.g. HDFC autopay" value="${it&&it.note?esc(it.note):""}" maxlength="80"></div>
       <div class="actions"><button class="btn" id="cancel">Cancel</button><button class="btn primary" id="ok">${isNew ? "Add item" : "Save changes"}</button></div>`);
-    const setFreq = f => { freq = f; document.querySelectorAll(".seg button").forEach(b=>b.setAttribute("aria-checked", b.dataset.f===f)); $("monthField").hidden = f!=="yearly"; };
-    document.querySelectorAll(".seg button").forEach(b => b.onclick = () => setFreq(b.dataset.f));
-    setFreq(freq);
+    const paintChips = () => document.querySelectorAll(".chips button").forEach(b => b.setAttribute("aria-pressed", selected.includes(Number(b.dataset.m))));
+    const setFreq = v => {
+      interval = v === "custom" ? "custom" : Number(v);
+      $("fFreq").value = String(interval);
+      $("startField").hidden = interval === 1 || interval === "custom";
+      $("chipsField").hidden = interval === 1;
+      if(interval === 1) selected = ALL_MONTHS.slice();
+      else if(interval !== "custom") selected = monthsFrom(start, interval);
+      else if(selected.length === 12) selected = [start];
+      paintChips();
+    };
+    $("fStart").value = String(start);
+    $("fFreq").onchange = e => setFreq(e.target.value);
+    $("fStart").onchange = e => { start = Number(e.target.value); setFreq(interval); };
+    document.querySelectorAll(".chips button").forEach(b => b.onclick = () => {
+      const m = Number(b.dataset.m);
+      selected = selected.includes(m) ? selected.filter(x=>x!==m) : [...selected, m].sort((x,y)=>x-y);
+      interval = "custom"; $("fFreq").value = "custom"; $("startField").hidden = true;
+      $("chipsHint").textContent = "Tap any month to add or remove it."; paintChips();
+    });
+    setFreq(interval);
     const hint = () => { $("remindHint").hidden = Number($("fRemind").value) < 0; };
     $("fRemind").onchange = hint; hint();
     $("cancel").onclick = closeSheet;
@@ -344,13 +378,18 @@ textarea{width:100%;min-height:110px;border-radius:10px;border:1px solid var(--l
       const remind = Number($("fRemind").value);
       if(remind >= 0 && !due){ $("fDue").value=""; $("fDue").placeholder = "Needed"; $("fDue").focus(); $("remindHint").hidden=false; $("remindHint").textContent = "Add a due day so the reminder knows when to start."; return; }
       const note = $("fNote").value.trim();
-      const fields = {name, amount, dueDay:due, note, remind, freq, dueMonth: freq==="yearly" ? Number($("fMonth").value) : ""};
+      if(interval === "custom" && !selected.length){ $("chipsHint").textContent = "Pick at least one month."; return; }
+      const dueMonths = interval === 1 ? ALL_MONTHS.slice() : selected.slice().sort((x,y)=>x-y);
+      const fields = {name, amount, dueDay:due, note, remind, interval, dueMonths, freq: interval===1 ? "monthly" : "periodic", dueMonth:""};
       if(isNew){
-        // A yearly item starts from its next due month, so past months don't show it as unpaid
-        const cur = keyToDate(currentKey()), dmo = Number($("fMonth").value);
-        const created = freq==="yearly" ? `${cur.getFullYear() + (dmo < cur.getMonth()+1 ? 1 : 0)}-${pad(dmo)}` : viewKey;
+        // Non-monthly items start from their next due month, so earlier months don't show them as unpaid
+        const created = interval === 1 ? viewKey : nextDueKey({dueMonths}, currentKey());
         state.items.push(Object.assign({id:uid(), created}, fields));
-      } else Object.assign(it, fields);
+      } else {
+        const fresh = interval === 1 ? viewKey : nextDueKey({dueMonths}, currentKey());
+        if(!it.created || fresh < it.created) it.created = fresh;
+        Object.assign(it, fields);
+      }
       save(); closeSheet();
       if(remind >= 0 && A && !notifOk() && !state.settings.askedNotif){ state.settings.askedNotif = true; save(); A.requestNotifications(); }
       render();
