@@ -1,0 +1,6 @@
+<resources>
+    <color name="w_bg">#FFFFFF</color>
+    <color name="w_ink">#14213D</color>
+    <color name="w_muted">#5B6578</color>
+    <color name="w_late">#B3261E</color>
+</resources>

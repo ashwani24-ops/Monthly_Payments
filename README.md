@@ -6,6 +6,17 @@ Items can repeat every month, every 2 (alternate), 3 (quarterly), 4, 6 (half-yea
 Reminders: a daily notification at your chosen time (Settings ⚙) for unpaid items, starting N days before the due date.
 No internet permission — all data stays on the phone.
 
+## What's in version 1.3
+- Variable amounts: record the actual amount paid; "Amount changes every month" items ask for it when you tick them.
+- Paid via (UPI, card, net banking, autopay, cash, cheque) and a reference / transaction ID on each payment; full payment history per item.
+- Search and filters (All / Unpaid / Overdue / Paid).
+- Notification buttons: "Mark paid" and "Remind in 1 hour".
+- Loan / EMI tracking: total and already-paid instalments, "EMI 25 of 60", stops after the last one, then listed under "Closed loans".
+- Monthly budget in Settings, shown against this month's payments.
+- Weekly automatic backup to Downloads/PaymentsBackup (keeps the last 5), plus "Back up now" and "Restore from a backup file".
+- App lock using the phone's fingerprint, face or screen lock.
+- Home screen widget "Payments due" (long-press home screen → Widgets → Payments).
+
 ## Option A — Build on GitHub (no installs needed)
 1. Create a new GitHub repository and upload the contents of this folder (keep the `.github` folder).
 2. Open the repo's **Actions** tab → "Build APK" runs automatically (or click *Run workflow*).

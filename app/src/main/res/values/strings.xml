@@ -1,1 +1,5 @@
-<resources><string name="app_name">Payments</string></resources>
+<resources>
+    <string name="app_name">Payments</string>
+    <string name="widget_name">Payments due</string>
+    <string name="widget_desc">How many payments are left this month and what is due next</string>
+</resources>

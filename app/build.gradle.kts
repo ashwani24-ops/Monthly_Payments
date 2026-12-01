@@ -11,8 +11,8 @@ android {
         applicationId = "com.ashwani.monthlypayments"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
     }
 
     // Same key for every build, so new versions install over old ones and keep your data

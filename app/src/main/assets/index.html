@@ -128,6 +128,34 @@ textarea{width:100%;min-height:110px;border-radius:10px;border:1px solid var(--l
 .toast{position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;display:none;z-index:30;gap:14px;align-items:center;max-width:90vw}
 .toast.show{display:flex}
 .toast button{background:transparent;border:0;color:var(--due);font-weight:700}
+
+/* v1.3 additions */
+.tools{margin:0 0 14px}
+.search{position:relative}
+.search svg{position:absolute;left:14px;top:50%;width:18px;height:18px;transform:translateY(-50%);color:var(--muted)}
+.search input{width:100%;height:46px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;padding:0 40px 0 42px}
+.search .clear{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:38px;height:38px;border:0;background:transparent;color:var(--muted);font-size:20px}
+.filters{display:flex;gap:6px;margin-top:10px;overflow-x:auto}
+.filters button{flex:none;height:36px;padding:0 14px;border-radius:18px;border:1px solid var(--line);background:var(--surface);font-weight:600;font-size:14px;color:var(--muted)}
+.filters button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.budget{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.budget-row{display:flex;justify-content:space-between;gap:10px;font-size:14px;color:var(--muted)}
+.budget-row b{color:var(--ink)}
+.budget-row .over{color:var(--late);font-weight:700}
+.bbar{height:8px;border-radius:4px;background:var(--line);margin-top:8px;overflow:hidden}
+.bbar span{display:block;height:100%;background:var(--year);border-radius:4px}
+.bbar.over span{background:var(--late)}
+.tag.emi{background:var(--year-soft);color:var(--year)}
+.tag.warn{background:var(--due-soft);color:var(--due)}
+.amt small{display:block;font-weight:500;font-size:12px;color:var(--muted);text-align:right}
+.hist{display:flex;flex-direction:column;gap:8px;margin-bottom:16px;max-height:52vh;overflow-y:auto}
+.hrow{display:flex;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:10px;background:var(--bg);border:0;text-align:left;width:100%}
+.hrow b{display:block}
+.hrow small{color:var(--muted);font-size:13px}
+.summary-box{background:var(--bg);border-radius:12px;padding:12px 14px;margin-bottom:14px;font-size:14px}
+.summary-box b{font-size:18px;display:block}
+.sec-h{font-size:13px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:4px 0 10px}
+.toast .acts{display:flex;gap:4px}
 </style>
 </head>
 <body>
@@ -144,26 +172,34 @@ textarea{width:100%;min-height:110px;border-radius:10px;border:1px solid var(--l
   <div id="notifNotice"></div>
   <section class="meter" id="meter"></section>
   <div class="banner" id="viewBanner" hidden></div>
+  <div class="tools" id="tools" hidden>
+    <div class="search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+      <input id="q" type="search" placeholder="Search payments" aria-label="Search payments" autocomplete="off">
+      <button class="clear" id="qClear" aria-label="Clear search" hidden>×</button>
+    </div>
+    <div class="filters" id="filters" role="group" aria-label="Filter"></div>
+  </div>
   <ul class="list" id="list"></ul>
   <div id="yearly"></div>
+  <div id="closed"></div>
 </div>
 
 <button class="fab" id="addBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Add item</button>
 
 <div class="scrim" id="scrim"></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
-<div class="toast" id="toast"><span id="toastMsg"></span><button id="toastUndo">Undo</button></div>
+<div class="toast" id="toast"><span id="toastMsg"></span><span class="acts" id="toastActs"></span></div>
 
 <script>
 (function(){
   const LS_KEY = "monthly-payments-v1";
   const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
-  const REMIND_OPTS = [[-1,"No reminder"],[0,"On the due day"],[1,"1 day before"],[2,"2 days before"],[3,"3 days before"],[5,"5 days before"],[7,"1 week before"]];
   const ALL_MONTHS = [1,2,3,4,5,6,7,8,9,10,11,12];
   const FREQS = [[1,"Every month"],[2,"Every 2 months (alternate)"],[3,"Every 3 months (quarterly)"],[4,"Every 4 months"],[6,"Every 6 months (half-yearly)"],[12,"Every year"],["custom","Choose specific months"]];
   const FREQ_TAG = {2:"Every 2 months",3:"Quarterly",4:"Every 4 months",6:"Half-yearly",12:"Yearly",custom:"Selected months"};
-  const monthsFrom = (start, n) => { const a=[]; for(let i=0;i<12/n;i++) a.push(((start-1+i*n)%12)+1); return a.sort((x,y)=>x-y); };
-  const shortMonths = arr => arr.map(m=>MONTHS[m-1].slice(0,3)).join(", ");
+  const REMIND_OPTS = [[-1,"No reminder"],[0,"On the due day"],[1,"1 day before"],[2,"2 days before"],[3,"3 days before"],[5,"5 days before"],[7,"1 week before"]];
+  const VIA = ["UPI","Card","Net banking","Autopay","Cash","Cheque","Other"];
   const BELL = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>`;
   const $ = id => document.getElementById(id);
   const A = window.Android || null;
@@ -175,18 +211,26 @@ textarea{width:100%;min-height:110px;border-radius:10px;border:1px solid var(--l
   const shiftKey = (k,n) => { const d=keyToDate(k); d.setMonth(d.getMonth()+n); return monthKey(d); };
   const monthOf = k => Number(k.split("-")[1]);
   const daysIn = k => { const d=keyToDate(k); return new Date(d.getFullYear(), d.getMonth()+1, 0).getDate(); };
-  const fmtMoney = v => (v!=="" && v!=null && !isNaN(v)) ? "₹" + Number(v).toLocaleString("en-IN",{maximumFractionDigits:2}) : "";
+  const keyLabel = k => `${MONTHS[monthOf(k)-1].slice(0,3)} ${k.slice(0,4)}`;
+  const hasAmt = v => v !== "" && v != null && !isNaN(Number(v));
+  const fmtMoney = v => hasAmt(v) ? "₹" + Number(v).toLocaleString("en-IN",{maximumFractionDigits:2}) : "";
   const fmtDate = s => { if(!s) return ""; const [y,m,d]=s.split("-").map(Number); return `${d} ${MONTHS[m-1].slice(0,3)}`; };
   const ordinal = n => { const s=["th","st","nd","rd"], v=n%100; return n+(s[(v-20)%10]||s[v]||s[0]); };
   const uid = () => Math.random().toString(36).slice(2,10);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-  const remindLabel = r => (REMIND_OPTS.find(o=>o[0]===r)||[0,""])[1];
+  const monthsFrom = (start, n) => { const a=[]; for(let i=0;i<12/n;i++) a.push(((start-1+i*n)%12)+1); return a.sort((x,y)=>x-y); };
+  const shortMonths = arr => arr.map(m=>MONTHS[m-1].slice(0,3)).join(", ");
+  const call = (fn, ...args) => { try { return A && typeof A[fn] === "function" ? A[fn](...args) : undefined; } catch(e){ return undefined; } };
 
-  let state = { items:[], months:{}, settings:{remindersOn:true, time:"09:00"} };
+  let state = { items:[], months:{}, settings:{} };
   let viewKey = currentKey();
+  let filter = "all", query = "";
+  let sheetName = "", pendingReload = false;
 
+  /* ---------- data ---------- */
   function normalise(s){
-    const out = { items: Array.isArray(s.items) ? s.items : [], months: s.months || {}, settings: Object.assign({remindersOn:true, time:"09:00"}, s.settings||{}) };
+    const out = { items: Array.isArray(s.items) ? s.items : [], months: s.months || {},
+      settings: Object.assign({remindersOn:true, time:"09:00", budget:"", autoBackup:true}, s.settings||{}) };
     out.items.forEach(it => {
       if(!Array.isArray(it.dueMonths)){
         if(it.freq === "yearly"){ it.interval = 12; it.dueMonths = [Number(it.dueMonth)||1]; }
@@ -195,26 +239,79 @@ textarea{width:100%;min-height:110px;border-radius:10px;border:1px solid var(--l
       if(it.interval === undefined) it.interval = it.dueMonths.length === 12 ? 1 : "custom";
       it.freq = it.interval === 1 ? "monthly" : "periodic";
       if(it.remind === undefined || it.remind === "") it.remind = it.dueDay ? 1 : -1;
+      it.varies = !!it.varies;
+      if(it.emiTotal === undefined) it.emiTotal = "";
+      if(it.emiDone === undefined) it.emiDone = "";
     });
     return out;
   }
-  function loadLocal(){ try { const raw = localStorage.getItem(LS_KEY); if(raw) state = normalise(JSON.parse(raw)); } catch(e){} }
+  function load(){
+    let raw = call("loadData");
+    if(!raw || raw === "null"){ try { raw = localStorage.getItem(LS_KEY); } catch(e){} }
+    if(raw){ try { state = normalise(JSON.parse(raw)); } catch(e){} }
+    else state = normalise(state);
+  }
   function save(){
+    state.schedule = buildSchedule();
     const json = JSON.stringify(state);
     try { localStorage.setItem(LS_KEY, json); } catch(e){}
-    if(A && A.syncData) try { A.syncData(json); } catch(e){}
+    call("syncData", json);
   }
 
-  const applies = (it,k) => (!it.created || it.created <= k) && it.dueMonths.includes(monthOf(k));
-  const nextDueKey = (it, fromKey) => { for(let i=0;i<12;i++){ const k=shiftKey(fromKey,i); if(it.dueMonths.includes(monthOf(k))) return k; } return fromKey; };
+  // A payment record: older versions stored just the date string
+  function rec(k, id){
+    const r = (state.months[k]||{})[id];
+    if(!r) return null;
+    if(typeof r === "string") return {date:r, amount:"", via:"", ref:""};
+    return {date:r.date||"", amount: r.amount===undefined ? "" : r.amount, via:r.via||"", ref:r.ref||""};
+  }
+  function setRec(k, id, r){ state.months[k] = Object.assign({}, state.months[k]||{}, {[id]: r}); }
+  function delRec(k, id){ const m = Object.assign({}, state.months[k]||{}); delete m[id]; state.months[k] = m; }
+  const expected = it => Number(it.amount)||0;
+  const paidValue = (it,k) => { const r=rec(k,it.id); if(!r) return 0; return hasAmt(r.amount) ? Number(r.amount) : (it.varies ? 0 : expected(it)); };
+
+  /* ---------- schedule rules ---------- */
+  const isEmi = it => Number(it.emiTotal) > 0;
+  function countDue(it, a, b){ let n=0; for(let k=a, i=0; k<=b && i<1200; k=shiftKey(k,1), i++) if(it.dueMonths.includes(monthOf(k))) n++; return n; }
+  const instNo = (it,k) => (Number(it.emiDone)||0) + countDue(it, it.created||k, k);
+  function applies(it, k){
+    if(it.created && it.created > k) return false;
+    if(!it.dueMonths.includes(monthOf(k))) return false;
+    if(isEmi(it) && instNo(it,k) > Number(it.emiTotal)) return false;
+    return true;
+  }
+  function emiLastKey(it){
+    const need = Number(it.emiTotal) - (Number(it.emiDone)||0);
+    if(need <= 0) return null;
+    let k = it.created || currentKey(), c = 0;
+    for(let i=0;i<1200;i++){ if(it.dueMonths.includes(monthOf(k)) && ++c === need) return k; k = shiftKey(k,1); }
+    return null;
+  }
+  const emiClosed = (it, ref) => { if(!isEmi(it)) return false; const last = emiLastKey(it); return last === null || last < (ref || currentKey()); };
+  const emiPaid = it => (Number(it.emiDone)||0) + Object.keys(state.months).filter(k => (state.months[k]||{})[it.id] && (!it.created || k >= it.created)).length;
+  function nextDueKey(it, fromKey){ for(let i=0;i<24;i++){ const k=shiftKey(fromKey,i); if(applies(it,k)) return k; } return null; }
   const dueDayIn = (it,k) => it.dueDay ? Math.min(Number(it.dueDay), daysIn(k)) : 0;
   const itemsFor = k => state.items.filter(it => applies(it,k))
       .sort((a,b)=>(dueDayIn(a,k)||99)-(dueDayIn(b,k)||99) || a.name.localeCompare(b.name));
-  const paidMap = k => state.months[k] || {};
+  const maxKey = () => shiftKey(currentKey(), 12);
+
+  // Everything due from last month to 12 months ahead, so Android can remind and show the widget without opening the app
+  function buildSchedule(){
+    const out = [], start = shiftKey(currentKey(), -1);
+    for(let i=0;i<14;i++){
+      const k = shiftKey(start, i);
+      state.items.forEach(it => {
+        if(!applies(it,k)) return;
+        const dd = dueDayIn(it,k);
+        out.push({id:it.id, name:it.name, key:k, due: dd ? `${k}-${pad(dd)}` : "", amount: expected(it), lead: Number(it.remind), varies: !!it.varies});
+      });
+    }
+    return out;
+  }
 
   function status(it, k){
-    const p = paidMap(k)[it.id];
-    if(p) return {cls:"paid", label:`Paid ${fmtDate(p)}`};
+    const r = rec(k, it.id);
+    if(r) return {cls:"paid", label:`Paid ${fmtDate(r.date)}${r.via ? " · "+r.via : ""}`};
     const dd = dueDayIn(it,k), cur = currentKey();
     if(k < cur) return {cls:"late", label:"Not paid"};
     if(!dd || k > cur) return {cls:"", label:""};
@@ -224,102 +321,157 @@ textarea{width:100%;min-height:110px;border-radius:10px;border:1px solid var(--l
     if(dd - d <= 3) return {cls:"soon", label:`Due in ${dd-d} day${dd-d>1?"s":""}`};
     return {cls:"", label:""};
   }
+  const notifOk = () => { const v = call("notificationsAllowed"); return v === undefined ? true : !!v; };
+  const matches = it => !query || (it.name + " " + (it.note||"")).toLowerCase().includes(query.toLowerCase());
 
-  function notifOk(){ try { return !A || A.notificationsAllowed(); } catch(e){ return true; } }
-
+  /* ---------- render ---------- */
   function render(){
     const d = keyToDate(viewKey);
     $("monthTitle").innerHTML = `${MONTHS[d.getMonth()]}<span class="yr">${d.getFullYear()}</span>`;
-    $("nextBtn").disabled = viewKey >= shiftKey(currentKey(), 12);
+    $("nextBtn").disabled = viewKey >= maxKey();
 
     const wantsReminders = state.settings.remindersOn && state.items.some(i=>i.remind>=0);
     $("notifNotice").innerHTML = (A && wantsReminders && !notifOk())
       ? `<div class="notice"><span>Notifications are off, so reminders can’t appear.</span><button id="allowNotif">Turn on</button></div>` : "";
-    if($("allowNotif")) $("allowNotif").onclick = () => A.requestNotifications();
+    if($("allowNotif")) $("allowNotif").onclick = () => call("requestNotifications");
 
-    const items = itemsFor(viewKey), pm = paidMap(viewKey);
-    const paidCount = items.filter(i=>pm[i.id]).length;
-    const total = items.reduce((s,i)=>s+(Number(i.amount)||0),0);
-    const paidAmt = items.filter(i=>pm[i.id]).reduce((s,i)=>s+(Number(i.amount)||0),0);
-    const left = items.length - paidCount;
+    const items = itemsFor(viewKey);
+    const paid = items.filter(i=>rec(viewKey,i.id));
+    const paidAmt = paid.reduce((s,i)=>s+paidValue(i,viewKey),0);
+    const remaining = items.filter(i=>!rec(viewKey,i.id)).reduce((s,i)=>s+expected(i),0);
+    const committed = paidAmt + remaining;
+    const left = items.length - paid.length;
+    const budget = Number(state.settings.budget)||0;
 
-    $("meter").innerHTML = items.length ? `
+    let budgetHtml = "";
+    if(budget > 0){
+      const over = committed - budget;
+      budgetHtml = `<div class="budget">
+        <div class="budget-row"><span><b>${fmtMoney(committed)}</b> of ${fmtMoney(budget)} budget</span>
+        ${over > 0 ? `<span class="over">${fmtMoney(over)} over</span>` : `<span><b>${fmtMoney(budget-committed)}</b> left</span>`}</div>
+        <div class="bbar ${over>0?"over":""}"><span style="width:${Math.min(100, committed/budget*100).toFixed(1)}%"></span></div></div>`;
+    }
+    $("meter").innerHTML = (items.length ? `
       <div class="meter-top">
-        <div class="count">${paidCount}<small> of ${items.length} paid</small></div>
+        <div class="count">${paid.length}<small> of ${items.length} paid</small></div>
         <div class="meter-note">${left===0 ? "All done for the month" : `${left} still to pay`}</div>
       </div>
-      <div class="bar" aria-hidden="true">${items.map(i=>`<span class="${pm[i.id]?"on":""}"></span>`).join("")}</div>
-      ${total ? `<div class="sums"><span>Paid <b>${fmtMoney(paidAmt)}</b></span><span>Remaining <b>${fmtMoney(total-paidAmt)}</b></span></div>` : ""}
-    ` : `<div class="count">0<small> due this month</small></div>`;
+      <div class="bar" aria-hidden="true">${items.map(i=>`<span class="${rec(viewKey,i.id)?"on":""}"></span>`).join("")}</div>
+      ${committed ? `<div class="sums"><span>Paid <b>${fmtMoney(paidAmt)}</b></span><span>Remaining <b>${fmtMoney(remaining)}</b></span></div>` : ""}
+    ` : `<div class="count">0<small> due this month</small></div>`) + budgetHtml;
 
     const banner = $("viewBanner");
     if(viewKey < currentKey()){ banner.hidden=false; banner.textContent = "You’re viewing a past month. Changes here update that month’s record only."; }
     else if(viewKey > currentKey()){ banner.hidden=false; banner.textContent = "Upcoming month. Mark anything you’ve paid in advance."; }
     else banner.hidden = true;
 
+    // Search and filter
+    $("tools").hidden = state.items.length < 3 && !query && filter === "all";
+    const searched = items.filter(matches);
+    const counts = {all:searched.length, unpaid:0, overdue:0, paid:0};
+    searched.forEach(it => { const c = status(it,viewKey).cls; if(c==="paid") counts.paid++; else { counts.unpaid++; if(c==="late") counts.overdue++; } });
+    $("filters").innerHTML = [["all","All"],["unpaid","Unpaid"],["overdue","Overdue"],["paid","Paid"]]
+      .map(([f,l]) => `<button data-f="${f}" aria-pressed="${filter===f}">${l} ${counts[f]}</button>`).join("");
+    $("qClear").hidden = !query;
+    const shown = searched.filter(it => { const c = status(it,viewKey).cls;
+      return filter==="all" || (filter==="paid" ? c==="paid" : filter==="unpaid" ? c!=="paid" : c==="late"); });
+
     const list = $("list");
     if(!state.items.length){
-      list.innerHTML = `<li class="empty"><strong>Add your payments</strong>Monthly ones like rent and SIP reset to unpaid on the 1st. Bi-monthly, quarterly, half-yearly, yearly or custom-month items show up only in the months they’re due.</li>`;
+      list.innerHTML = `<li class="empty"><strong>Add your payments</strong>Monthly ones like rent and SIP reset to unpaid on the 1st. Loans, quarterly, half-yearly or yearly items show up only in the months they’re due.</li>`;
     } else if(!items.length){
       list.innerHTML = `<li class="empty">Nothing due in this month.</li>`;
+    } else if(!shown.length){
+      list.innerHTML = `<li class="empty">No payments match.</li>`;
     } else {
-      list.innerHTML = items.map(it => {
-        const st = status(it, viewKey), dd = dueDayIn(it, viewKey);
+      list.innerHTML = shown.map(it => {
+        const st = status(it, viewKey), dd = dueDayIn(it, viewKey), r = rec(viewKey, it.id);
         const metaBits = [];
         if(dd) metaBits.push(`<span>Due on ${ordinal(dd)}</span>`);
-        if(it.remind >= 0 && state.settings.remindersOn) metaBits.push(`<span>${BELL}${it.remind===0?"On due day":it.remind+"d before"}</span>`);
+        if(it.remind >= 0 && state.settings.remindersOn && !r) metaBits.push(`<span>${BELL}${it.remind===0?"On due day":it.remind+"d before"}</span>`);
+        if(r && r.ref) metaBits.push(`<span>Ref ${esc(r.ref)}</span>`);
         if(it.note) metaBits.push(`<span>${esc(it.note)}</span>`);
-        const tags = [it.interval!==1 ? `<span class="tag year">${FREQ_TAG[it.interval]}</span>` : "", st.label ? `<span class="tag ${st.cls}">${st.label}</span>` : ""].join("");
+        const tags = [];
+        if(it.interval!==1) tags.push(`<span class="tag year">${FREQ_TAG[it.interval]}</span>`);
+        if(isEmi(it)) tags.push(`<span class="tag emi">EMI ${instNo(it,viewKey)} of ${it.emiTotal}</span>`);
+        if(st.label) tags.push(`<span class="tag ${st.cls}">${st.label}</span>`);
+        if(r && it.varies && !hasAmt(r.amount)) tags.push(`<span class="tag warn">Amount not entered</span>`);
+        let amt = "";
+        if(r && hasAmt(r.amount)){
+          const diff = expected(it) && Number(r.amount) !== expected(it);
+          amt = `<div class="amt">${fmtMoney(r.amount)}${diff ? `<small>${it.varies ? "usually" : "expected"} ${fmtMoney(it.amount)}</small>` : ""}</div>`;
+        } else if(it.amount){
+          amt = `<div class="amt">${it.varies && !r ? "~" : ""}${fmtMoney(it.amount)}</div>`;
+        } else if(it.varies) amt = `<div class="amt" style="color:var(--muted);font-weight:500">Varies</div>`;
         return `<li class="item ${st.cls}" data-id="${it.id}">
-          <button class="check" data-act="toggle" aria-label="${pm[it.id] ? "Mark unpaid" : "Mark paid"}: ${esc(it.name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
+          <button class="check" data-act="toggle" aria-label="${r ? "Mark unpaid" : "Mark paid"}: ${esc(it.name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
           <div class="body" data-act="toggle">
             <div class="name">${esc(it.name)}</div>
             ${metaBits.length ? `<div class="meta">${metaBits.join("")}</div>` : ""}
-            ${tags.trim() ? `<div class="tags">${tags}</div>` : ""}
+            ${tags.length ? `<div class="tags">${tags.join("")}</div>` : ""}
           </div>
-          ${it.amount ? `<div class="amt">${fmtMoney(it.amount)}</div>` : ""}
+          ${amt}
           <button class="more" data-act="menu" aria-label="Options for ${esc(it.name)}"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></button>
         </li>`;
       }).join("");
     }
 
-    // Non-monthly items not due in the viewed month, in order of their next due month
-    const vm = monthOf(viewKey);
-    const others = state.items.filter(it => it.interval!==1 && !it.dueMonths.includes(vm))
-      .map(it => { const gap = Math.min(...it.dueMonths.map(m=>(m-vm+12)%12)); return {it, gap, nm: ((vm-1+gap)%12)+1}; })
-      .sort((a,b)=>a.gap-b.gap || a.it.name.localeCompare(b.it.name));
-    $("yearly").innerHTML = others.length ? `<div class="section-title">Not due this month</div><div class="menu-list">${others.map(({it,gap,nm}) => `
-      <button class="yrow" data-yid="${it.id}" data-gap="${gap}">
-        <span class="ydate"><b>${it.dueDay||"–"}</b><span>${MONTHS[nm-1].slice(0,3)}</span></span>
-        <span class="yname">${esc(it.name)}<small>${FREQ_TAG[it.interval]} · ${shortMonths(it.dueMonths)}</small></span>
+    // Items not due in the viewed month, by next due month
+    const others = state.items.filter(it => matches(it) && !emiClosed(it, viewKey) && !applies(it,viewKey) && (it.interval!==1 || isEmi(it) || !it.created || it.created <= viewKey))
+      .map(it => { const nk = nextDueKey(it, viewKey); return nk ? {it, nk} : null; }).filter(Boolean)
+      .sort((a,b)=> a.nk.localeCompare(b.nk) || a.it.name.localeCompare(b.it.name));
+    $("yearly").innerHTML = others.length ? `<div class="section-title">Not due this month</div><div class="menu-list">${others.map(({it,nk}) => `
+      <button class="yrow" data-yid="${it.id}" data-key="${nk}">
+        <span class="ydate"><b>${it.dueDay ? dueDayIn(it,nk) : "–"}</b><span>${MONTHS[monthOf(nk)-1].slice(0,3)}</span></span>
+        <span class="yname">${esc(it.name)}<small>${it.interval!==1 ? FREQ_TAG[it.interval]+" · "+shortMonths(it.dueMonths) : "Next due "+keyLabel(nk)}</small></span>
         ${it.amount ? `<span class="amt">${fmtMoney(it.amount)}</span>` : ""}
+      </button>`).join("")}</div>` : "";
+
+    const closed = state.items.filter(it => emiClosed(it, viewKey) && matches(it));
+    $("closed").innerHTML = closed.length ? `<div class="section-title">Closed loans</div><div class="menu-list">${closed.map(it => `
+      <button class="yrow" data-cid="${it.id}">
+        <span class="ydate" style="background:var(--paid-soft);color:var(--paid)"><b>✓</b><span>DONE</span></span>
+        <span class="yname">${esc(it.name)}<small>${emiPaid(it)} of ${it.emiTotal} instalments recorded</small></span>
       </button>`).join("")}</div>` : "";
   }
 
-  // Sheets
-  function openSheet(html){ $("sheet").innerHTML = html; $("sheet").classList.add("open"); $("scrim").classList.add("open"); $("sheet").scrollTop = 0; }
-  function closeSheet(){ $("sheet").classList.remove("open"); $("scrim").classList.remove("open"); }
+  /* ---------- sheets ---------- */
+  function openSheet(html, name){ sheetName = name||""; $("sheet").innerHTML = html; $("sheet").classList.add("open"); $("scrim").classList.add("open"); $("sheet").scrollTop = 0; }
+  function closeSheet(){
+    $("sheet").classList.remove("open"); $("scrim").classList.remove("open"); sheetName = "";
+    if(pendingReload){ pendingReload = false; load(); render(); }
+  }
   $("scrim").onclick = closeSheet;
 
-  function markPaidSheet(it){
-    const existing = paidMap(viewKey)[it.id];
-    const end = `${viewKey}-${pad(daysIn(viewKey))}`, t = today();
-    const def = existing || (t <= end ? t : end);
-    openSheet(`<h2>${existing ? "Change paid date" : "Mark as paid"}</h2>
-      <div class="field"><label for="pDate">${esc(it.name)} paid on</label><input type="date" id="pDate" value="${def}" max="${t}"></div>
-      <div class="actions"><button class="btn" id="cancel">Cancel</button><button class="btn good" id="ok">Mark paid</button></div>`);
+  function markPaidSheet(it, k){
+    k = k || viewKey;
+    const r = rec(k, it.id);
+    const end = `${k}-${pad(daysIn(k))}`, t = today();
+    const def = r ? r.date : (t <= end ? t : end);
+    const amt = r ? r.amount : (it.varies ? "" : (it.amount||""));
+    openSheet(`<h2>${r ? "Edit payment" : "Mark as paid"}</h2>
+      <p class="hint" style="margin:0 0 14px">${esc(it.name)} · ${keyLabel(k)}</p>
+      <div class="row2">
+        <div class="field"><label for="pDate">Paid on</label><input type="date" id="pDate" value="${def}" max="${t}"></div>
+        <div class="field"><label for="pAmt">Amount paid (₹)</label><input id="pAmt" type="number" inputmode="decimal" min="0" value="${amt}" placeholder="${it.amount ? "Usually "+Number(it.amount).toLocaleString("en-IN") : "Optional"}"></div>
+      </div>
+      <div class="field"><label for="pVia">Paid via</label>
+        <select id="pVia"><option value="">Not specified</option>${VIA.map(v=>`<option ${r&&r.via===v?"selected":""}>${v}</option>`).join("")}</select></div>
+      <div class="field"><label for="pRef">Reference / transaction ID</label><input id="pRef" maxlength="60" placeholder="Optional, e.g. UPI ref 4321…" value="${r?esc(r.ref):""}"></div>
+      <div class="actions"><button class="btn" id="cancel">Cancel</button><button class="btn good" id="ok">Save payment</button></div>`, "paid");
     $("cancel").onclick = closeSheet;
     $("ok").onclick = () => {
-      state.months[viewKey] = Object.assign({}, paidMap(viewKey), {[it.id]: $("pDate").value || t});
-      save(); render(); closeSheet();
+      const a = $("pAmt").value;
+      setRec(k, it.id, {date: $("pDate").value || t, amount: a === "" ? "" : Math.max(0, Number(a)), via: $("pVia").value, ref: $("pRef").value.trim()});
+      save(); closeSheet(); render();
     };
+    if(it.varies && !r) setTimeout(()=>$("pAmt").focus(), 200);
   }
 
   function unmark(it){
-    const prev = paidMap(viewKey)[it.id], k = viewKey;
-    const m = Object.assign({}, paidMap(k)); delete m[it.id]; state.months[k] = m;
-    save(); render();
-    showToast(`${it.name} marked unpaid`, () => { state.months[k] = Object.assign({}, paidMap(k), {[it.id]:prev}); save(); render(); });
+    const k = viewKey, prev = (state.months[k]||{})[it.id];
+    delRec(k, it.id); save(); render();
+    showToast(`${it.name} marked unpaid`, [["Undo", () => { setRec(k, it.id, prev); save(); render(); }]]);
   }
 
   function itemForm(it){
@@ -327,6 +479,7 @@ textarea{width:100%;min-height:110px;border-radius:10px;border:1px solid var(--l
     let interval = it ? it.interval : 1;
     let start = it && it.interval !== 1 ? it.dueMonths[0] : monthOf(viewKey);
     let selected = it ? it.dueMonths.slice() : ALL_MONTHS.slice();
+    let varies = it ? !!it.varies : false, emi = it ? isEmi(it) : false;
     const remindDefault = it ? it.remind : 1;
     openSheet(`<h2>${isNew ? "Add item" : "Edit item"}</h2>
       <div class="field"><label for="fName">Name</label><input id="fName" placeholder="e.g. Electricity bill" value="${it?esc(it.name):""}" maxlength="60"></div>
@@ -339,14 +492,41 @@ textarea{width:100%;min-height:110px;border-radius:10px;border:1px solid var(--l
         <p class="hint" id="chipsHint" style="margin:8px 0 0">Tap any month to add or remove it.</p></div>
       <div class="row2">
         <div class="field"><label for="fDue">Due day</label><input id="fDue" type="number" inputmode="numeric" min="1" max="31" placeholder="1–31" value="${it&&it.dueDay?it.dueDay:""}"></div>
-        <div class="field"><label for="fAmt">Amount (₹)</label><input id="fAmt" type="number" inputmode="decimal" min="0" placeholder="Optional" value="${it&&it.amount?it.amount:""}"></div>
+        <div class="field"><label for="fAmt" id="amtLbl">Amount (₹)</label><input id="fAmt" type="number" inputmode="decimal" min="0" placeholder="Optional" value="${it&&it.amount?it.amount:""}"></div>
+      </div>
+      <div class="switch-row"><div><b>Amount changes every month</b><small>You’ll enter the actual amount when you mark it paid</small></div>
+        <button class="switch" id="fVaries" role="switch" aria-checked="${varies}" aria-label="Amount changes every month"></button></div>
+      <div class="switch-row"><div><b>Loan / EMI</b><small>Counts instalments and stops after the last one</small></div>
+        <button class="switch" id="fEmi" role="switch" aria-checked="${emi}" aria-label="Loan or EMI"></button></div>
+      <div id="emiFields">
+        <div class="row2">
+          <div class="field"><label for="fEmiTotal">Total instalments</label><input id="fEmiTotal" type="number" inputmode="numeric" min="1" max="600" placeholder="e.g. 60" value="${it&&it.emiTotal?it.emiTotal:""}"></div>
+          <div class="field"><label for="fEmiDone">Already paid</label><input id="fEmiDone" type="number" inputmode="numeric" min="0" placeholder="0" value="${it&&it.emiDone?it.emiDone:""}"></div>
+        </div>
+        <p class="hint" id="emiHint"></p>
       </div>
       <div class="field"><label for="fRemind">Reminder</label>
         <select id="fRemind">${REMIND_OPTS.map(([v,l])=>`<option value="${v}" ${v===remindDefault?"selected":""}>${l}</option>`).join("")}</select></div>
       <p class="hint" id="remindHint">Reminds you daily at ${state.settings.time} from this day until it’s marked paid.</p>
       <div class="field"><label for="fNote">Note</label><input id="fNote" placeholder="Optional, e.g. HDFC autopay" value="${it&&it.note?esc(it.note):""}" maxlength="80"></div>
-      <div class="actions"><button class="btn" id="cancel">Cancel</button><button class="btn primary" id="ok">${isNew ? "Add item" : "Save changes"}</button></div>`);
+      <div class="actions"><button class="btn" id="cancel">Cancel</button><button class="btn primary" id="ok">${isNew ? "Add item" : "Save changes"}</button></div>`, "item");
+
     const paintChips = () => document.querySelectorAll(".chips button").forEach(b => b.setAttribute("aria-pressed", selected.includes(Number(b.dataset.m))));
+    const dueMonthsNow = () => interval === 1 ? ALL_MONTHS.slice() : selected.slice().sort((x,y)=>x-y);
+    const createdFor = dm => {
+      if(!isNew && it.created) return it.created;
+      if(interval === 1) return viewKey;
+      for(let i=0;i<12;i++){ const k=shiftKey(currentKey(),i); if(dm.includes(monthOf(k))) return k; }
+      return currentKey();
+    };
+    const emiHint = () => {
+      $("emiFields").hidden = !emi;
+      const tot = parseInt($("fEmiTotal").value,10), done = parseInt($("fEmiDone").value,10)||0, dm = dueMonthsNow();
+      if(!(tot>0) || !dm.length){ $("emiHint").textContent = "Enter the total number of instalments in the loan."; return; }
+      if(done >= tot){ $("emiHint").textContent = "All instalments are already paid, so this loan will show as closed."; return; }
+      const last = emiLastKey({emiTotal:tot, emiDone:done, dueMonths:dm, created:createdFor(dm)});
+      $("emiHint").textContent = `${tot-done} instalments left · last one in ${keyLabel(last)}. It stops automatically after that.`;
+    };
     const setFreq = v => {
       interval = v === "custom" ? "custom" : Number(v);
       $("fFreq").value = String(interval);
@@ -355,8 +535,9 @@ textarea{width:100%;min-height:110px;border-radius:10px;border:1px solid var(--l
       if(interval === 1) selected = ALL_MONTHS.slice();
       else if(interval !== "custom") selected = monthsFrom(start, interval);
       else if(selected.length === 12) selected = [start];
-      paintChips();
+      paintChips(); emiHint();
     };
+    const setVaries = v => { varies = v; $("fVaries").setAttribute("aria-checked", v); $("amtLbl").textContent = v ? "Typical amount (₹)" : "Amount (₹)"; };
     $("fStart").value = String(start);
     $("fFreq").onchange = e => setFreq(e.target.value);
     $("fStart").onchange = e => { start = Number(e.target.value); setFreq(interval); };
@@ -364,9 +545,12 @@ textarea{width:100%;min-height:110px;border-radius:10px;border:1px solid var(--l
       const m = Number(b.dataset.m);
       selected = selected.includes(m) ? selected.filter(x=>x!==m) : [...selected, m].sort((x,y)=>x-y);
       interval = "custom"; $("fFreq").value = "custom"; $("startField").hidden = true;
-      $("chipsHint").textContent = "Tap any month to add or remove it."; paintChips();
+      $("chipsHint").textContent = "Tap any month to add or remove it."; paintChips(); emiHint();
     });
-    setFreq(interval);
+    $("fVaries").onclick = () => setVaries(!varies);
+    $("fEmi").onclick = () => { emi = !emi; $("fEmi").setAttribute("aria-checked", emi); emiHint(); };
+    $("fEmiTotal").oninput = emiHint; $("fEmiDone").oninput = emiHint;
+    setFreq(interval); setVaries(varies);
     const hint = () => { $("remindHint").hidden = Number($("fRemind").value) < 0; };
     $("fRemind").onchange = hint; hint();
     $("cancel").onclick = closeSheet;
@@ -376,48 +560,71 @@ textarea{width:100%;min-height:110px;border-radius:10px;border:1px solid var(--l
       const amount = $("fAmt").value === "" ? "" : Math.max(0, Number($("fAmt").value));
       let due = parseInt($("fDue").value,10); due = due>=1 && due<=31 ? due : "";
       const remind = Number($("fRemind").value);
-      if(remind >= 0 && !due){ $("fDue").value=""; $("fDue").placeholder = "Needed"; $("fDue").focus(); $("remindHint").hidden=false; $("remindHint").textContent = "Add a due day so the reminder knows when to start."; return; }
-      const note = $("fNote").value.trim();
+      if(remind >= 0 && !due){ $("fDue").placeholder = "Needed"; $("fDue").focus(); $("remindHint").hidden=false; $("remindHint").textContent = "Add a due day so the reminder knows when to start."; return; }
       if(interval === "custom" && !selected.length){ $("chipsHint").textContent = "Pick at least one month."; return; }
-      const dueMonths = interval === 1 ? ALL_MONTHS.slice() : selected.slice().sort((x,y)=>x-y);
-      const fields = {name, amount, dueDay:due, note, remind, interval, dueMonths, freq: interval===1 ? "monthly" : "periodic", dueMonth:""};
-      if(isNew){
-        // Non-monthly items start from their next due month, so earlier months don't show them as unpaid
-        const created = interval === 1 ? viewKey : nextDueKey({dueMonths}, currentKey());
-        state.items.push(Object.assign({id:uid(), created}, fields));
-      } else {
-        const fresh = interval === 1 ? viewKey : nextDueKey({dueMonths}, currentKey());
-        if(!it.created || fresh < it.created) it.created = fresh;
+      let emiTotal = "", emiDone = "";
+      if(emi){
+        emiTotal = parseInt($("fEmiTotal").value,10);
+        if(!(emiTotal >= 1)){ $("fEmiTotal").focus(); $("emiHint").textContent = "Enter the total number of instalments."; return; }
+        emiDone = Math.max(0, parseInt($("fEmiDone").value,10)||0);
+      }
+      const note = $("fNote").value.trim();
+      const dueMonths = dueMonthsNow();
+      const fields = {name, amount, dueDay:due, note, remind, interval, dueMonths, freq: interval===1 ? "monthly" : "periodic", dueMonth:"", varies, emiTotal, emiDone};
+      if(isNew) state.items.push(Object.assign({id:uid(), created:createdFor(dueMonths)}, fields));
+      else {
+        if(!it.created) it.created = createdFor(dueMonths);
         Object.assign(it, fields);
       }
       save(); closeSheet();
-      if(remind >= 0 && A && !notifOk() && !state.settings.askedNotif){ state.settings.askedNotif = true; save(); A.requestNotifications(); }
+      if(remind >= 0 && A && !notifOk() && !state.settings.askedNotif){ state.settings.askedNotif = true; save(); call("requestNotifications"); }
       render();
     };
     if(isNew) setTimeout(()=>$("fName").focus(),150);
   }
 
+  function historySheet(it){
+    const keys = Object.keys(state.months).filter(k => (state.months[k]||{})[it.id]).sort().reverse();
+    const yearAgo = shiftKey(currentKey(), -11);
+    const total12 = keys.filter(k => k >= yearAgo).reduce((s,k)=>s+paidValue(it,k),0);
+    let summary = `<div class="summary-box"><b>${fmtMoney(total12) || "₹0"}</b>paid in the last 12 months · ${keys.length} payment${keys.length===1?"":"s"} recorded</div>`;
+    if(isEmi(it)){
+      const last = emiLastKey(it);
+      summary += `<div class="summary-box"><b>${emiPaid(it)} of ${it.emiTotal}</b>instalments paid${last ? (emiClosed(it) ? " · loan closed" : ` · last one in ${keyLabel(last)}`) : ""}</div>`;
+    }
+    openSheet(`<h2>${esc(it.name)}</h2>${summary}
+      ${keys.length ? `<div class="sec-h">Payment history</div><div class="hist">${keys.map(k => { const r = rec(k,it.id);
+        const bits = [fmtDate(r.date), r.via, r.ref ? "Ref "+esc(r.ref) : ""].filter(Boolean).join(" · ");
+        return `<button class="hrow" data-k="${k}"><span><b>${keyLabel(k)}</b><small>${bits}</small></span><span class="amt">${hasAmt(r.amount) ? fmtMoney(r.amount) : (it.varies ? "—" : fmtMoney(it.amount))}</span></button>`; }).join("")}</div>`
+      : `<p class="hint" style="margin:0 0 16px">No payments recorded yet.</p>`}
+      <div class="menu-list"><button class="btn" id="cancel">Close</button></div>`, "history");
+    $("cancel").onclick = closeSheet;
+    $("sheet").querySelectorAll(".hrow").forEach(b => b.onclick = () => markPaidSheet(it, b.dataset.k));
+  }
+
   function menuSheet(it){
     const inView = applies(it, viewKey);
-    const paid = inView && paidMap(viewKey)[it.id];
+    const r = inView && rec(viewKey, it.id);
     openSheet(`<h2>${esc(it.name)}</h2>
       <div class="menu-list">
-        ${inView ? (paid ? `<button class="btn" id="mDate">Change paid date</button><button class="btn" id="mUnpay">Mark unpaid</button>` : `<button class="btn" id="mDate">Mark paid on a date</button>`) : ""}
+        ${inView ? (r ? `<button class="btn" id="mDate">Edit payment details</button><button class="btn" id="mUnpay">Mark unpaid</button>` : `<button class="btn" id="mDate">Mark paid with details</button>`) : ""}
+        <button class="btn" id="mHist">Payment history</button>
         <button class="btn" id="mEdit">Edit item</button>
         <button class="btn danger" id="mDel">Delete item</button>
         <button class="btn" id="cancel">Close</button>
-      </div>`);
+      </div>`, "menu");
     $("cancel").onclick = closeSheet;
     if($("mDate")) $("mDate").onclick = () => markPaidSheet(it);
     if($("mUnpay")) $("mUnpay").onclick = () => { closeSheet(); unmark(it); };
+    $("mHist").onclick = () => historySheet(it);
     $("mEdit").onclick = () => itemForm(it);
     $("mDel").onclick = () => {
       openSheet(`<h2>Delete ${esc(it.name)}?</h2><p class="hint" style="margin:0 0 16px">It will be removed from every month, including past payment records, and its reminders will stop.</p>
-        <div class="actions"><button class="btn" id="cancel">Keep it</button><button class="btn danger" id="ok">Delete item</button></div>`);
+        <div class="actions"><button class="btn" id="cancel">Keep it</button><button class="btn danger" id="ok">Delete item</button></div>`, "delete");
       $("cancel").onclick = closeSheet;
       $("ok").onclick = () => {
         state.items = state.items.filter(x=>x.id!==it.id);
-        for(const k in state.months){ if(state.months[k][it.id]){ const m=Object.assign({},state.months[k]); delete m[it.id]; state.months[k]=m; } }
+        for(const k in state.months){ if((state.months[k]||{})[it.id]) delRec(k, it.id); }
         save(); render(); closeSheet();
       };
     };
@@ -425,101 +632,156 @@ textarea{width:100%;min-height:110px;border-radius:10px;border:1px solid var(--l
 
   function settingsSheet(){
     const s = state.settings;
-    const permLine = !A ? "" : (notifOk()
+    const notifLine = !A ? "" : (notifOk()
       ? `<div class="status ok">Notifications are allowed for this app.</div>`
-      : `<div class="status bad">Notifications are blocked. <button class="linklike btn" id="sAllow" style="min-height:40px;margin-top:8px;width:100%">Allow notifications</button></div>`);
+      : `<div class="status bad">Notifications are blocked.<button class="btn" id="sAllow" style="min-height:40px;margin-top:8px;width:100%">Allow notifications</button></div>`);
+    const lockSupported = !!call("lockSupported"), lockOn = !!call("isLockOn");
+    const last = call("lastBackup") || "";
     openSheet(`<h2>Settings</h2>
-      <div class="switch-row"><div><b>Payment reminders</b><small>A daily notification for anything due soon or overdue</small></div>
+      <div class="sec-h">Reminders</div>
+      <div class="switch-row"><div><b>Payment reminders</b><small>Notification for anything due soon or overdue, with Mark paid and Remind in 1 hour buttons</small></div>
         <button class="switch" id="sOn" role="switch" aria-checked="${s.remindersOn}" aria-label="Payment reminders"></button></div>
       <div id="sMore" ${s.remindersOn?"":"hidden"}>
         <div class="field"><label for="sTime">Reminder time</label><input type="time" id="sTime" value="${s.time}"></div>
-        ${permLine}
+        ${notifLine}
         ${A ? `<button class="btn" id="sTest" style="width:100%">Send a test notification</button>` : ""}
-        <p class="hint" style="margin-top:10px">Each item has its own reminder setting. If reminders don’t show up, set this app’s battery usage to “Unrestricted” in Android settings.</p>
+        <p class="hint" style="margin-top:10px">If reminders don’t show up, set this app’s battery usage to “Unrestricted” in Android settings.</p>
       </div>
       <div class="divider"></div>
-      <div class="menu-list"><button class="btn" id="sBackup">Back up or restore data</button><button class="btn" id="cancel">Done</button></div>`);
+      <div class="sec-h">Budget</div>
+      <div class="field"><label for="sBudget">Monthly budget (₹)</label><input id="sBudget" type="number" inputmode="decimal" min="0" placeholder="Not set" value="${s.budget||""}"></div>
+      <p class="hint">Shows how much of your budget this month’s payments take up.</p>
+      ${A ? `<div class="divider"></div>
+      <div class="sec-h">Security</div>
+      <div class="switch-row"><div><b>App lock</b><small>${lockSupported ? "Ask for fingerprint, face or phone PIN when opening the app" : "Set up a screen lock (PIN, pattern or fingerprint) on your phone first"}</small></div>
+        <button class="switch" id="sLock" role="switch" aria-checked="${lockOn}" aria-label="App lock" ${lockSupported||lockOn?"":"disabled"}></button></div>` : ""}
+      <div class="divider"></div>
+      <div class="sec-h">Backup</div>
+      ${A ? `<div class="switch-row"><div><b>Weekly automatic backup</b><small>Saved to Downloads › PaymentsBackup. Last backup: ${last ? fmtDate(last)+" "+last.slice(0,4) : "never"}</small></div>
+        <button class="switch" id="sAuto" role="switch" aria-checked="${s.autoBackup!==false}" aria-label="Weekly automatic backup"></button></div>
+      <div class="menu-list"><button class="btn" id="sBackupNow">Back up now</button><button class="btn" id="sRestoreFile">Restore from a backup file</button><button class="btn" id="sBackup">Share or paste a backup</button><button class="btn primary" id="cancel">Done</button></div>`
+      : `<div class="menu-list"><button class="btn" id="sBackup">Back up or restore data</button><button class="btn primary" id="cancel">Done</button></div>`}`, "settings");
     $("cancel").onclick = closeSheet;
     $("sOn").onclick = () => {
       s.remindersOn = !s.remindersOn; save(); render();
       $("sOn").setAttribute("aria-checked", s.remindersOn); $("sMore").hidden = !s.remindersOn;
-      if(s.remindersOn && A && !notifOk()) A.requestNotifications();
+      if(s.remindersOn && A && !notifOk()) call("requestNotifications");
     };
     $("sTime").onchange = e => { if(e.target.value){ s.time = e.target.value; save(); render(); } };
-    if($("sAllow")) $("sAllow").onclick = () => A.requestNotifications();
-    if($("sTest")) $("sTest").onclick = () => { if(!notifOk()) return A.requestNotifications(); A.testNotification(); };
+    $("sBudget").onchange = e => { const v = e.target.value; s.budget = v === "" ? "" : Math.max(0, Number(v)); save(); render(); };
+    if($("sAllow")) $("sAllow").onclick = () => call("requestNotifications");
+    if($("sTest")) $("sTest").onclick = () => { if(!notifOk()) return call("requestNotifications"); call("testNotification"); };
+    if($("sLock")) $("sLock").onclick = () => call("setLock", !call("isLockOn"));
+    if($("sAuto")) $("sAuto").onclick = () => { s.autoBackup = s.autoBackup === false; save(); $("sAuto").setAttribute("aria-checked", s.autoBackup); };
+    if($("sBackupNow")) $("sBackupNow").onclick = () => { $("sBackupNow").textContent = "Backing up…"; call("backupNow"); };
+    if($("sRestoreFile")) $("sRestoreFile").onclick = () => call("pickBackupFile");
     $("sBackup").onclick = backupSheet;
   }
 
   function backupSheet(){
-    openSheet(`<h2>Back up or restore</h2>
-      <p class="hint" style="margin:0 0 14px">Your data lives only on this phone. Save a backup now and then, and before uninstalling the app.</p>
-      <div class="menu-list"><button class="btn primary" id="bExport">Save backup (share to Drive, WhatsApp, email)</button></div>
+    openSheet(`<h2>Share or paste a backup</h2>
+      <p class="hint" style="margin:0 0 14px">Send a copy of your data to Drive, WhatsApp or email, or paste one back in.</p>
+      <div class="menu-list"><button class="btn primary" id="bExport">Share backup</button></div>
       <div class="field" style="margin-top:18px"><label for="bText">Restore: paste a backup here</label><textarea id="bText" placeholder="Paste backup text"></textarea></div>
-      <div class="actions"><button class="btn" id="cancel">Close</button><button class="btn good" id="bImport">Restore backup</button></div>`);
+      <div class="actions"><button class="btn" id="cancel">Close</button><button class="btn good" id="bImport">Restore backup</button></div>`, "backup");
     $("cancel").onclick = closeSheet;
     $("bExport").onclick = () => {
-      const text = JSON.stringify({app:"monthly-payments", version:2, savedAt:today(), ...state});
-      if(A && A.share) A.share(text);
-      else if(navigator.clipboard) navigator.clipboard.writeText(text).then(()=>showToast("Backup copied", null));
+      const copy = Object.assign({app:"monthly-payments", version:3, savedAt:today()}, state); delete copy.schedule;
+      const text = JSON.stringify(copy);
+      if(A) call("share", text);
+      else if(navigator.clipboard) navigator.clipboard.writeText(text).then(()=>showToast("Backup copied"));
     };
-    $("bImport").onclick = () => {
-      try {
-        const d = JSON.parse($("bText").value.trim());
-        if(!d || !Array.isArray(d.items)) throw 0;
-        state = normalise(d); save(); render(); closeSheet();
-        showToast(`Restored ${d.items.length} items`, null);
-      } catch(e){ $("bText").value = ""; $("bText").placeholder = "That text isn’t a valid backup. Paste the full backup text and try again."; }
-    };
+    $("bImport").onclick = () => { if(!restoreFrom($("bText").value.trim())){ $("bText").value = ""; $("bText").placeholder = "That text isn’t a valid backup. Paste the full backup text and try again."; } };
   }
 
-  // Interactions
+  function parseBackup(text){ try { const d = JSON.parse(text); return d && Array.isArray(d.items) ? d : null; } catch(e){ return null; } }
+  function restoreFrom(text){
+    const d = parseBackup(text); if(!d) return false;
+    state = normalise(d); save(); render(); closeSheet();
+    showToast(`Restored ${d.items.length} items`);
+    return true;
+  }
+  window.onBackupPicked = text => {
+    const d = parseBackup(text || "");
+    if(!d){ showToast("That file isn’t a Payments backup"); return; }
+    openSheet(`<h2>Restore this backup?</h2>
+      <p class="hint" style="margin:0 0 16px">${d.items.length} items${d.savedAt ? ", saved on "+fmtDate(d.savedAt)+" "+String(d.savedAt).slice(0,4) : ""}. This replaces everything currently in the app.</p>
+      <div class="actions"><button class="btn" id="cancel">Cancel</button><button class="btn good" id="ok">Restore</button></div>`, "restore");
+    $("cancel").onclick = closeSheet;
+    $("ok").onclick = () => restoreFrom(text);
+  };
+  window.onBackupPickFailed = () => showToast("Couldn’t open that file");
+  window.onBackupDone = file => {
+    showToast(file ? "Backup saved to Downloads › PaymentsBackup" : "Backup failed. Allow storage access and try again.");
+    if(sheetName === "settings") settingsSheet();
+  };
+  window.onLockChanged = on => {
+    if($("sLock")) $("sLock").setAttribute("aria-checked", !!on);
+    showToast(on ? "App lock is on" : "App lock is off");
+  };
+
+  /* ---------- interactions ---------- */
   $("list").addEventListener("click", e => {
     const act = e.target.closest("[data-act]"); if(!act) return;
     const li = e.target.closest(".item"); const it = state.items.find(x=>x.id===li.dataset.id); if(!it) return;
     if(act.dataset.act === "menu") return menuSheet(it);
-    if(paidMap(viewKey)[it.id]) return unmark(it);
-    if(viewKey < currentKey()) return markPaidSheet(it);
+    if(rec(viewKey, it.id)) return unmark(it);
+    if(viewKey < currentKey() || it.varies) return markPaidSheet(it);
     const k = viewKey;
-    state.months[k] = Object.assign({}, paidMap(k), {[it.id]: today()});
+    setRec(k, it.id, {date: today(), amount: hasAmt(it.amount) ? Number(it.amount) : "", via:"", ref:""});
     save(); render();
-    showToast(`${it.name} paid today`, () => { const m=Object.assign({},paidMap(k)); delete m[it.id]; state.months[k]=m; save(); render(); });
+    showToast(`${it.name} paid today`, [["Details", () => markPaidSheet(it, k)], ["Undo", () => { delRec(k, it.id); save(); render(); }]]);
   });
   $("yearly").addEventListener("click", e => {
     const b = e.target.closest(".yrow"); if(!b) return;
     const it = state.items.find(x=>x.id===b.dataset.yid); if(!it) return;
-    const target = shiftKey(viewKey, Number(b.dataset.gap));
-    const max = shiftKey(currentKey(), 12);
-    if(target <= max){ viewKey = target; render(); window.scrollTo(0,0); } else menuSheet(it);
+    if(b.dataset.key <= maxKey()){ viewKey = b.dataset.key; render(); window.scrollTo(0,0); } else menuSheet(it);
   });
+  $("closed").addEventListener("click", e => {
+    const b = e.target.closest(".yrow"); if(!b) return;
+    const it = state.items.find(x=>x.id===b.dataset.cid); if(it) menuSheet(it);
+  });
+  $("q").addEventListener("input", e => { query = e.target.value.trim(); render(); });
+  $("qClear").onclick = () => { $("q").value = ""; query = ""; render(); };
+  $("filters").addEventListener("click", e => { const b = e.target.closest("button"); if(b){ filter = b.dataset.f; render(); } });
 
   let toastTimer;
-  function showToast(msg, undo){
+  function showToast(msg, actions){
     $("toastMsg").textContent = msg; $("toast").classList.add("show");
-    $("toastUndo").hidden = !undo;
-    $("toastUndo").onclick = () => { if(undo) undo(); $("toast").classList.remove("show"); };
-    clearTimeout(toastTimer); toastTimer = setTimeout(()=>$("toast").classList.remove("show"), 4000);
+    const box = $("toastActs"); box.innerHTML = "";
+    (actions||[]).forEach(([label, fn]) => { const b = document.createElement("button"); b.textContent = label; b.onclick = () => { $("toast").classList.remove("show"); fn(); }; box.appendChild(b); });
+    clearTimeout(toastTimer); toastTimer = setTimeout(()=>$("toast").classList.remove("show"), actions && actions.length ? 5000 : 3000);
   }
 
   $("addBtn").onclick = () => itemForm(null);
   $("settingsBtn").onclick = settingsSheet;
   $("prevBtn").onclick = () => { viewKey = shiftKey(viewKey,-1); render(); };
-  $("nextBtn").onclick = () => { if(viewKey < shiftKey(currentKey(),12)){ viewKey = shiftKey(viewKey,1); render(); } };
+  $("nextBtn").onclick = () => { if(viewKey < maxKey()){ viewKey = shiftKey(viewKey,1); render(); } };
 
   let lastKey = currentKey();
-  function checkRollover(){ const k=currentKey(); if(k!==lastKey){ if(viewKey===lastKey) viewKey=k; lastKey=k; } render(); }
+  function checkRollover(){
+    const k = currentKey();
+    if(k !== lastKey){ if(viewKey===lastKey) viewKey=k; lastKey=k; save(); }
+    render();
+  }
   document.addEventListener("visibilitychange", () => { if(!document.hidden) checkRollover(); });
   setInterval(checkRollover, 60000);
 
-  // Called by Android when the app comes back to the screen or a permission answer arrives
-  window.onAppResume = () => { checkRollover(); if($("sheet").classList.contains("open") && $("sOn")) settingsSheet(); };
+  // Android calls these: after returning to the app, and after "Mark paid" on a notification
+  window.reloadFromNative = () => { if(sheetName){ pendingReload = true; return; } load(); render(); };
+  window.onAppResume = () => {
+    if(sheetName === "settings"){ settingsSheet(); }
+    else if(!sheetName){ load(); }
+    checkRollover();
+  };
   window.handleBack = () => {
     if($("sheet").classList.contains("open")){ closeSheet(); return true; }
+    if(query || filter !== "all"){ query = ""; filter = "all"; $("q").value = ""; render(); return true; }
     if(viewKey !== currentKey()){ viewKey = currentKey(); render(); return true; }
     return false;
   };
 
-  loadLocal(); save(); render();
+  load(); save(); render();
 })();
 </script>
 </body>
